@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="no">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Snake - 7-gangeren (Regnespill)</title>
+  <style>
+    :root{--bg:#0b1220;--panel:#0f1724;--accent:#22c55e;--bad:#ef4444;--text:#e6eef8}
+    *{box-sizing:border-box;font-family:Inter,system-ui,Arial,sans-serif}
+    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,#06202b, #033b4a);color:var(--text)}
+    .wrap{width:900px;max-width:96%;display:grid;grid-template-columns:620px 1fr;gap:18px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.03), rgba(0,0,0,0.04));border-radius:12px;padding:14px;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    canvas{display:block;background:#0a1a27;border-radius:8px;width:100%;height:auto}
+    .info{display:flex;flex-direction:column;gap:12px}
+    .row{display:flex;justify-content:space-between;align-items:center}
+    h1{margin:0;font-size:18px}
+    .score{font-size:20px;font-weight:700;color:var(--accent)}
+    .lives{display:flex;gap:6px}
+    .heart{width:20px;height:20px;background:var(--accent);clip-path:polygon(50% 0%,61% 14%,75% 14%,84% 24%,84% 37%,50% 73%,16% 37%,16% 24%,25% 14%,39% 14%);opacity:0.95}
+    .heart.dead{background:rgba(255,255,255,0.12)}
+    button{background:#0b2230;border:1px solid rgba(255,255,255,0.03);color:var(--text);padding:8px 12px;border-radius:8px;cursor:pointer}
+    button.primary{background:var(--accent);color:#042014;font-weight:700}
+    .controls{display:grid;gap:8px}
+    .hint{font-size:13px;color:#b6d6e6}
+    .numbers{display:flex;gap:8px;flex-wrap:wrap}
+    .kbd{background:rgba(255,255,255,0.04);padding:6px 8px;border-radius:6px;font-weight:600}
+    .footer{font-size:12px;color:#9fbfd0}
+    /* mobile controls */
+    .mobile-controls{display:none;gap:6px;justify-content:center}
+    .mobile-controls button{width:48px;height:48px;border-radius:8px}
+    @media(max-width:820px){.wrap{grid-template-columns:1fr} .mobile-controls{display:flex}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="row" style="margin-bottom:8px">
+        <h1>Snake – 7‑gangeren</h1>
+        <div class="score" id="score">Poeng: 0</div>
+      </div>
+      <canvas id="game" width="600" height="600"></canvas>
+      <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:center">
+        <div class="hint">Samle kun tall som er delelig med 7 (7, 14, 21...). Feil tall gir deg tap av liv.</div>
+        <div class="footer">Piltaster / WASD for å styre. Mellomrom for pause.</div>
+      </div>
+      <div class="mobile-controls" style="margin-top:10px">
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <button id="mup">↑</button>
+          <div style="display:flex;gap:6px;justify-content:center">
+            <button id="mleft">←</button>
+            <button id="mright">→</button>
+          </div>
+          <button id="mdown">↓</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card info">
+      <div class="row"><strong>Liv:</strong> <div class="lives" id="lives"></div></div>
+      <div class="row"><strong>Nivå:</strong> <div id="level">1</div></div>
+      <div class="row"><strong>Tid per steg:</strong> <div id="speedLabel">100 ms</div></div>
+
+      <div class="controls">
+        <button id="start" class="primary">Start / Restart</button>
+        <button id="pause">Pause</button>
+        <div class="numbers"><strong>Riktig tall-eksempler:</strong>
+          <div class="kbd">7</div>
+          <div class="kbd">14</div>
+          <div class="kbd">21</div>
+          <div class="kbd">28</div>
+          <div class="kbd">35</div>
+        </div>
+      </div>
+
+      <div style="margin-top:10px">
+        <p class="hint">Hvordan fungerer det?</p>
+        <ol style="padding-left:18px;margin:6px 0 0 0;line-height:1.5;color:#cfeef9">
+          <li>Styr slangen med piltastene eller WASD.</li>
+          <li>Plukk tallene som er delelige med 7 for å få poeng og vokse.</li>
+          <li>Plukk et tall som ikke er delelig med 7 for å miste ett liv.</li>
+          <li>Spillet ender når du kolliderer med deg selv eller mister alle liv.</li>
+        </ol>
+      </div>
+
+      <div style="margin-top:8px" class="footer">Lim filen rett inn i GitHub som <code>index.html</code> og åpne i nettleseren.</div>
+    </div>
+  </div>
+
+  <script>
+    // Konfig
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const grid = 20; // ruter per side
+    const tile = canvas.width / grid; // størrelse på hver rute
+    let snake = [{x:10,y:10}];
+    let dir = {x:0,y:0};
+    let nextDir = {x:0,y:0};
+    let food = null;
+    let score = 0;
+    let lives = 3;
+    let level = 1;
+    let speed = 100; // ms per steg
+    let timer = null;
+    let running = false;
+    const maxNumber = 84; // vis tall opp til 7*12
+
+    // DOM
+    const scoreEl = document.getElementById('score');
+    const livesEl = document.getElementById('lives');
+    const levelEl = document.getElementById('level');
+    const speedLabel = document.getElementById('speedLabel');
+
+    function reset() {
+      snake = [{x:10,y:10}];
+      dir = {x:0,y:0};
+      nextDir = {x:0,y:0};
+      score = 0;
+      lives = 3;
+      level = 1;
+      speed = 100;
+      running = true;
+      spawnFood();
+      updateUI();
+      startLoop();
+    }
+
+    function startLoop(){
+      if(timer) clearInterval(timer);
+      timer = setInterval(step, speed);
+      speedLabel.textContent = speed + ' ms';
+    }
+
+    function step(){
+      // oppdater retning
+      if(Math.abs(nextDir.x) !== Math.abs(dir.x) || Math.abs(nextDir.y) !== Math.abs(dir.y)){
+        dir = {...nextDir};
+      }
+      if(dir.x === 0 && dir.y === 0) return; // ikke startet bevegelse
+
+      const head = {x:snake[0].x + dir.x, y:snake[0].y + dir.y};
+      // vegger: spiller dør om han treffer kant
+      if(head.x < 0 || head.x >= grid || head.y < 0 || head.y >= grid){
+        gameOver('Kolliderte med vegg');
+        return;
+      }
+      // kollisjon med seg selv
+      for(let i=0;i<snake.length;i++){
+        if(snake[i].x === head.x && snake[i].y === head.y){
+          gameOver('Kolliderte med egen kropp');
+          return;
+        }
+      }
+      snake.unshift(head);
+
+      // spis mat?
+      if(food && head.x === food.x && head.y === food.y){
+        if(food.value % 7 === 0){
+          score += 1;
+          // hver 5 riktige gir nytt nivå og raskere spill
+          if(score % 5 === 0){
+            level += 1;
+            speed = Math.max(40, speed - 10);
+            startLoop();
+          }
+        } else {
+          lives -= 1;
+          flashBad();
+          if(lives <= 0){
+            gameOver('Ingen liv igjen');
+            return;
+          }
+          // la halen forbli (ikke vokse), men ikke gi poeng
+          snake.pop();
+        }
+        spawnFood();
+      } else {
+        // flytt: fjerne hale
+        snake.pop();
+      }
+      updateUI();
+      draw();
+    }
+
+    function spawnFood(){
+      // finn posisjon ikke i slangen
+      let tries = 0;
+      let pos;
+      do{
+        pos = {x:Math.floor(Math.random()*grid), y:Math.floor(Math.random()*grid)};
+        tries++;
+      } while(snake.some(s => s.x===pos.x && s.y===pos.y) && tries < 1000);
+      // velg tall: 60% sjanse riktig (delelig med 7), ellers feil
+      const correct = Math.random() < 0.6;
+      let value;
+      if(correct){
+        // velg multipel 7 mellom 7 og maxNumber
+        const k = Math.floor(Math.random()*12)+1; // 1..12
+        value = 7*k;
+      } else {
+        // velg tall som ikke er delelig med 7
+        do{ value = Math.floor(Math.random()*(maxNumber))+1; } while(value %7 ===0);
+      }
+      food = {...pos, value};
+    }
+
+    function draw(){
+      // bakgrunn
+      ctx.fillStyle = '#061622';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+
+      // rutenett (subtle)
+      ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+      ctx.lineWidth = 1;
+      for(let i=0;i<=grid;i++){
+        ctx.beginPath(); ctx.moveTo(i*tile,0); ctx.lineTo(i*tile,canvas.height); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0,i*tile); ctx.lineTo(canvas.width,i*tile); ctx.stroke();
+      }
+
+      // mat
+      if(food){
+        ctx.fillStyle = food.value %7 ===0 ? '#14532d' : '#7f1d1d';
+        ctx.fillRect(food.x*tile+2, food.y*tile+2, tile-4, tile-4);
+        ctx.fillStyle = '#e6f7ef';
+        ctx.font = (tile*0.45|0) + 'px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(food.value, food.x*tile + tile/2, food.y*tile + tile/2);
+      }
+
+      // slange
+      for(let i=0;i<snake.length;i++){
+        const s = snake[i];
+        ctx.fillStyle = i===0 ? '#22c55e' : '#0ea5a4';
+        ctx.fillRect(s.x*tile+1, s.y*tile+1, tile-2, tile-2);
+      }
+    }
+
+    function updateUI(){
+      scoreEl.textContent = 'Poeng: ' + score;
+      levelEl.textContent = level;
+      livesEl.innerHTML = '';
+      for(let i=0;i<3;i++){
+        const d = document.createElement('div'); d.className = 'heart' + (i<lives? '':' dead');
+        livesEl.appendChild(d);
+      }
+    }
+
+    function gameOver(msg){
+      running = false;
+      clearInterval(timer);
+      draw();
+      setTimeout(()=>{
+        alert('Spillet er over. ' + msg + '\nPoeng: ' + score);
+      },50);
+    }
+
+    function flashBad(){
+      // kort rød bakgrunn ved feil
+      const old = canvas.style.boxShadow;
+      canvas.style.boxShadow = '0 0 0 600px rgba(239,68,68,0.06) inset';
+      setTimeout(()=> canvas.style.boxShadow = old, 220);
+    }
+
+    // tastatur
+    window.addEventListener('keydown', e=>{
+      if(e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') nextDir = {x:0,y:-1};
+      if(e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') nextDir = {x:0,y:1};
+      if(e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') nextDir = {x:-1,y:0};
+      if(e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') nextDir = {x:1,y:0};
+      if(e.code === 'Space') {
+        if(running){ clearInterval(timer); running = false; } else { startLoop(); running = true; }
+      }
+    });
+
+    // Knapper
+    document.getElementById('start').addEventListener('click', ()=> reset());
+    document.getElementById('pause').addEventListener('click', ()=>{
+      if(running){ clearInterval(timer); running = false; } else { startLoop(); running = true; }
+    });
+
+    // mobilknapper
+    document.getElementById('mup').addEventListener('click', ()=> nextDir = {x:0,y:-1});
+    document.getElementById('mdown').addEventListener('click', ()=> nextDir = {x:0,y:1});
+    document.getElementById('mleft').addEventListener('click', ()=> nextDir = {x:-1,y:0});
+    document.getElementById('mright').addEventListener('click', ()=> nextDir = {x:1,y:0});
+
+    // init ui og første tegning
+    updateUI();
+    spawnFood();
+    draw();
+  </script>
+</body>
+</html>
